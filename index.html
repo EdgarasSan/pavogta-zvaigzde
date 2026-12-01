@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="lt">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pavogta žvaigždė</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Mountains+of+Christmas:wght@700&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: kalėdinė pasaka, šiek tiek paslaptinga
+   IDEA: senovinis medinis žaidimų automatas dirbtuvėse
+   PICTURE: pats žaidimas – šoninis platformeris drobėje
+   COLOUR and TYPE: naktinė mėlyna, auksas, raudona; Mountains of Christmas + Nunito
+   LAYOUT: pavadinimas, žaidimas medžio rėme, valdymas po juo */
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% 0,#1b2a55,#070b18 70%);color:#eef3ff;font:16px/1.5 Nunito,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:14px max(3vw,10px) 24px;overflow-x:clip}
+h1{font:700 clamp(32px,5vw,48px)/1.05 'Mountains of Christmas',Georgia,serif;margin:2px 0;color:#ffe9a8;text-shadow:0 0 18px #ffc94d88;text-align:center}
+.sub{margin:0 0 12px;color:#b9c6ea;font-size:15px;text-align:center}
+.frame{width:100%;max-width:960px;border-radius:14px;padding:8px;background:linear-gradient(#5a2f1f,#2a140d);box-shadow:0 0 0 2px #c79a4a,0 20px 50px #000a}
+canvas{display:block;width:100%;aspect-ratio:960/544;border-radius:8px;background:#000;touch-action:none;outline:none}
+.keys{margin:12px 0 0;color:#9fb0dc;font-size:14px;text-align:center;max-width:960px}
+kbd{background:#24305a;border-radius:5px;padding:1px 7px;color:#fff;font:inherit;font-size:13px;white-space:nowrap}
+.touch{display:none;width:100%;max-width:960px;justify-content:space-between;margin-top:12px;gap:12px;user-select:none;-webkit-user-select:none}
+.touch div{display:flex;gap:12px}
+.touch button{width:66px;height:66px;border-radius:50%;border:2px solid #c79a4a;background:#2a1a16;color:#ffe9a8;font:800 22px Nunito,sans-serif;touch-action:none}
+.touch button:active{background:#4a2a20}
+@media (pointer:coarse){.touch{display:flex}.keys{display:none}}
+</style>
+</head>
+<body>
+<h1>Pavogta žvaigždė</h1>
+<p class="sub">Surink 12 žvaigždės šukių iki Kūčių vidurnakčio · autorius edgarassan</p>
+<div class="frame"><canvas id="c" width="960" height="544" tabindex="0" aria-label="Žaidimas Pavogta žvaigždė"></canvas></div>
+<div class="touch">
+  <div><button data-k="left" aria-label="Kairėn">◀</button><button data-k="right" aria-label="Dešinėn">▶</button></div>
+  <div><button data-k="act" aria-label="Kalbėti">E</button><button data-k="jump" aria-label="Šokti">▲</button></div>
+</div>
+<p class="keys"><kbd>←</kbd> <kbd>→</kbd> arba <kbd>A</kbd> <kbd>D</kbd> – eiti · <kbd>Tarpas</kbd> / <kbd>↑</kbd> – šokti · <kbd>E</kbd> / <kbd>Enter</kbd> – kalbėti, tęsti · <kbd>M</kbd> – garsas · <kbd>P</kbd> – pauzė</p>
+
+<script>
+{
+const TS=32,VW=960,VH=544;
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const dk=document.createElement('canvas');dk.width=VW;dk.height=VH;const dx=dk.getContext('2d');
+
+/* ================= ISTORIJA ================= */
+const INTRO=[
+ ['','Gruodžio 23-iosios naktį šiaurėje nebeliko šviesos. Virš Kalėdų Senelio dirbtuvių šimtus metų degusi kelrodė žvaigždė užgeso.'],
+ ['','Ryte elfai sniege rado pėdsakus – ne elnių kanopų ir ne elfų batukų. Pėdsakai buvo ilgi, žali, su aštriais nagais, o sniegas aplink juos pajuodęs.'],
+ ['','Ant dirbtuvių durų kabojo raštelis: „Jūsų žvaigždė sudaužyta į dvylika šukių. Paslėpiau jas ten, kur niekas nedrįsta eiti. Jei iki Kūčių vidurnakčio surinksite visas, galbūt Kalėdos įvyks. – G.“'],
+ ['','Visi žinojo, kas tai parašė. Grinčas daugybę metų tūnojo ant Ledinio kalno ir niekada nenusileisdavo. Tačiau šiemet jis nusileido.'],
+ ['','O paskutinėje eilutėje, beveik nematomai: „Paklauskit Kalėdų Senelio, ką jis padarė prieš 50 metų.“'],
+ ['','Elniai be žvaigždės pasiklys jau pirmame posūkyje. Šukių ieškoti teks tau – mažiausiam dirbtuvių elfui.'],
+];
+const SANTA=[
+ ['Kalėdų Senelis','A, mažasis elfe... Matei raštelį.'],
+ ['Elfas','Seneli, ką jūs padarėte prieš 50 metų?'],
+ ['','Kalėdų Senelis nusuka akis ir ilgai tyli.'],
+ ['Kalėdų Senelis','Dabar ne laikas. Šukės išbarstytos po užšalusį ežerą, užburtą eglių mišką, griūvančius ledo tiltus ir pačią Grinčo olą. Kiekvienoje vietoje – po tris.'],
+ ['Kalėdų Senelis','Laikrodis jau tiksi: dabar 18:00. Kiekvienas kritimas kainuos 10 minučių. Durys į kelionę – kiemo gale, dešinėje. Skubėk.'],
+];
+const SANTA2=[['Kalėdų Senelis','Skubėk, elfe. Durys – dešinėje.']];
+const GRINCH=[
+ ['Grinčas','Taigi... mažasis elfas surinko visas mano šukes.'],
+ ['Elfas','Žvaigždė man viską parodė. Medinę žvaigždę. Bedugnę. Ir kodėl jos šviesa niekada nekrisdavo ant tavo kalno.'],
+ ['Grinčas','Penkiasdešimt metų žiūrėjau, kaip ji šviečia visiems. Visiems, tik ne man.'],
+ ['Elfas','Tai ne tavo kaltė. Bet ir sudaužyta žvaigždė jos nesugrąžins.'],
+ ['Grinčas','...Altorius už manęs. Daryk, ką nori.'],
+];
+const ENDING=[
+ ['','Šukės sulimpa viena prie kitos, ir žvaigždė vėl užsidega. Šįkart jos spindulys nušviečia ir Ledinį kalną.'],
+ ['','Olos angoje nusileidžia rogės. Iš jų išlipa Kalėdų Senelis.'],
+ ['Kalėdų Senelis','Penkiasdešimt metų bijojau tai pasakyti. Atleisk man. Tavo žvaigždė buvo gražiausia dovana, kokią kada nors gavau... o aš net nepažvelgiau žemyn.'],
+ ['Grinčas','Ji vis dar ten, bedugnėje. Kasmet ją matau.'],
+ ['Kalėdų Senelis','Tada šiemet pirmoji rogių stotelė bus Ledinis kalnas. Ir tu skrisi kartu.'],
+ ['','Tą naktį rogės pakilo laiku. Priekyje, šalia elnių, sėdėjo žalias keleivis ir rankose spaudė seną medinę žvaigždę.'],
+];
+const BAD=[
+ ['','Bokšto laikrodis išmušė vidurnaktį. Žvaigždė liko sudaužyta, o elniai taip ir nepakilo.'],
+ ['','Šiais metais Kalėdos neatėjo... Bet gal dar ne viskas prarasta?'],
+];
+
+/* ================= ZONOS ================= */
+function build(d){
+ const w=d.w,h=17,g=[];for(let y=0;y<h;y++)g.push(Array(w).fill(' '));const ents=[];
+ const set=(x,y,c)=>{if(x>=0&&x<w&&y>=0&&y<h)g[y][x]=c};
+ const A={
+  ground(a,b,y,t='#'){for(let x=a;x<=b;x++){set(x,y,t);for(let k=y+1;k<h;k++)set(x,k,'#')}},
+  plat(a,b,y,t='#'){for(let x=a;x<=b;x++)set(x,y,t)},
+  water(a,b,y){for(let x=a;x<=b;x++)for(let k=y;k<h;k++)set(x,k,'~')},
+  e(type,tx,ty){ents.push({type,tx,ty})}};
+ d.make(A);return Object.assign({},d,{g,h,ents});
+}
+const LV=[
+{name:'Kalėdų Senelio dirbtuvės',sky:['#0b1630','#2c3f73'],rock:'#4a5a80',w:32,snow:1,bg:'hub',
+ hint:'Pasikalbėk su Kalėdų Seneliu (E).',
+ make(A){A.ground(0,31,13);A.e('spawn',2,12);A.e('santa',15,12);A.e('door',29,12);[4,5,9,21,24].forEach(x=>A.e('gift',x,12))}},
+{name:'Užšalęs ežeras',sky:['#0a1a33','#3d6a9a'],rock:'#3e5578',w:100,snow:1,bg:'lake',
+ hint:'Ant ledo sunku sustoti. Saugokis properšų!',
+ memory:'Šukė šilta. Joje matai vaizdą: prieš 50 metų Ledinio kalno papėdėje gyveno mažas žalias berniukas. Visus metus jis drožė dovaną Kalėdų Seneliui – medinę žvaigždę.',
+ make(A){A.e('spawn',2,12);A.ground(0,10,13);A.ground(11,30,13,'=');A.water(31,33,14);A.ground(34,50,13,'=');
+  A.plat(38,42,11);A.e('shard',40,10);A.water(51,53,14);A.ground(54,62,12);
+  A.water(63,80,14);A.plat(66,68,12,'=');A.plat(72,74,11,'=');A.plat(78,80,12,'=');A.e('shard',73,9);
+  A.ground(81,99,12);A.plat(83,84,10);A.plat(87,89,8);A.e('shard',88,7);A.e('door',97,11)}},
+{name:'Užburtas eglių miškas',sky:['#050d12','#14362c'],rock:'#2e3f3a',w:111,snow:0,bg:'forest',dark:150,
+ hint:'Tamsu. Šešėliai saugo takus – peršok juos!',
+ memory:'Antroji šukė rodo Kūčių naktį. Berniukas užlipo į Ledinio kalno viršūnę ir laukė rogių, iškėlęs savo medinę žvaigždę, kad Senelis jį pastebėtų.',
+ make(A){A.e('spawn',2,12);A.ground(0,20,13);A.e('shadow',12,12);A.ground(24,45,13);A.plat(28,31,10);A.e('shard',30,9);A.e('shadow',36,12);
+  A.ground(46,60,11);A.e('shadow',50,10);A.plat(53,55,9);A.e('shard',54,8);
+  A.ground(64,80,12);A.e('shadow',68,11);A.e('shadow',77,11);
+  A.ground(84,110,12);A.plat(89,91,10);A.plat(94,96,8);A.e('shard',95,7);A.e('shadow',101,11);A.e('door',107,11)}},
+{name:'Griūvantys ledo tiltai',sky:['#10142e','#5a4680'],rock:'#4a4668',w:101,snow:1,bg:'bridges',
+ hint:'Tiltai griūva po kojomis – neužsibūk! Kartais teks leistis žemyn.',
+ memory:'Trečioji šukė dreba. Rogės praskriejo pro šalį – Senelis skubėjo ir nepažvelgė žemyn. Nuo rogių vėjo berniukas paslydo, o medinė žvaigždė nukrito į bedugnę.',
+ make(A){A.e('spawn',2,11);A.ground(0,8,12);A.plat(9,20,12,'B');A.ground(21,24,12);A.plat(25,34,11,'B');A.ground(35,38,10);
+  A.plat(39,43,10,'B');A.plat(39,45,13,'B');A.e('shard',42,12);A.ground(46,49,11);
+  A.plat(50,62,11,'B');A.e('shard',56,8);A.ground(63,66,11);
+  A.plat(69,70,10,'B');A.plat(73,74,9,'B');A.plat(77,78,8,'B');A.e('shard',77,6);A.ground(81,100,9);A.e('door',97,8)}},
+{name:'Grinčo ola',sky:['#08060c','#22162c'],rock:'#3d3150',w:116,snow:0,bg:'cave',dark:200,
+ hint:'Nuo lubų krenta varvekliai. Gale – žvaigždės altorius.',
+ memory:'Paskutinė šukė šnabžda: kitą rytą Senelis viską suprato. Bet jam buvo gėda, ir jis liepė pasukti kelrodę žvaigždę taip, kad jos šviesa niekada nekristų ant Ledinio kalno. Kad nereikėtų prisiminti.',
+ make(A){A.plat(0,115,0);A.plat(0,115,1);A.plat(0,115,2);A.e('spawn',2,12);
+  A.ground(0,12,13);A.e('icicle',8,3);A.ground(13,30,13,'=');A.e('icicle',18,3);A.e('icicle',25,3);
+  A.water(31,33,14);A.ground(34,44,13,'=');A.e('shadow',41,12);A.plat(36,38,10);A.e('shard',37,9);
+  A.plat(45,56,13,'B');A.e('icicle',50,3);A.ground(57,70,12);A.e('shadow',64,11);A.plat(61,62,10);A.plat(65,67,8);A.e('shard',66,7);
+  A.plat(71,76,12,'B');A.ground(77,84,12);A.e('icicle',81,3);A.water(85,87,13);A.ground(88,100,12,'=');A.e('shadow',93,11);
+  A.plat(96,98,10);A.e('shard',97,9);A.ground(101,115,12);A.e('grinch',106,11);A.e('altar',111,11)}},
+].map(build);
+
+/* ================= ĮVESTIS ================= */
+const K={left:0,right:0,jump:0,act:0},P={};
+const KM={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',Space:'jump',KeyZ:'jump',KeyE:'act',Enter:'act',KeyX:'act'};
+addEventListener('keydown',e=>{
+ const k=KM[e.code];if(k){e.preventDefault();if(!K[k])P[k]=1;K[k]=1}
+ if(e.code==='KeyM'){muted=!muted;toast(muted?'Garsas išjungtas':'Garsas įjungtas')}
+ if(e.code==='KeyP'||e.code==='Escape'){if(state==='play')state='pause';else if(state==='pause')state='play'}
+ unlock()});
+addEventListener('keyup',e=>{const k=KM[e.code];if(k)K[k]=0});
+addEventListener('blur',()=>{for(const k in K)K[k]=0});
+document.querySelectorAll('.touch button').forEach(b=>{const k=b.dataset.k;
+ b.addEventListener('pointerdown',e=>{e.preventDefault();if(!K[k])P[k]=1;K[k]=1;unlock()});
+ ['pointerup','pointercancel','pointerleave'].forEach(t=>b.addEventListener(t,()=>K[k]=0))});
+cv.addEventListener('pointerdown',()=>{if(state!=='play')P.act=1;unlock();cv.focus()});
+
+/* ================= GARSAI ================= */
+let AC=null,muted=false;
+function unlock(){try{if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume()}catch(e){}}
+function tone(f,d,type='square',v=.05,slide=1,delay=0){if(muted||!AC)return;try{
+ const t=AC.currentTime+delay,o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t);
+ if(slide!==1)o.frequency.exponentialRampToValueAtTime(f*slide,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);
+ o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+d+.02)}catch(e){}}
+const sfx={jump:()=>tone(420,.15,'square',.035,1.8),
+ shard:()=>[784,988,1175,1568].forEach((f,i)=>tone(f,.25,'triangle',.07,1,i*.07)),
+ die:()=>tone(320,.5,'sawtooth',.06,.25),door:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.3,'triangle',.06,1,i*.1)),
+ crack:()=>tone(170,.1,'square',.025,.6),locked:()=>tone(140,.2,'square',.05,.8),blip:()=>tone(880,.04,'triangle',.02),
+ ice:()=>tone(1400,.3,'triangle',.04,.5)};
+const MEL=[76,79,81,79,76,74,76,0,72,74,76,79,76,74,72,0,69,72,74,76,74,72,69,0,71,74,76,74,71,67,69,0];
+let mStep=0,mT=0;
+function music(){if(muted||!AC)return;if(--mT>0)return;mT=15;const n=MEL[mStep%MEL.length];
+ if(n)tone(440*2**((n-69)/12),.35,'triangle',.022);if(mStep%8===0&&n)tone(440*2**((n-93)/12),.9,'sine',.03);mStep++}
+
+/* ================= BŪSENA ================= */
+let state='title',L,li=0,cam=0,frame=0,minutes=0,deaths=0,total=0,talked=false,grinchTalked=false;
+let ents=[],brk={},parts=[],dlg=null,toastO=null,banner=0,starT=0,endGood=false,doorUsed=false,lockCd=0;
+const pl={x:0,y:0,vx:0,vy:0,w:20,h:28,on:false,face:1,coy:0,buf:0,anim:0,dead:0};
+let spawn={x:0,y:0};
+const STARS=Array.from({length:110},(_,i)=>({x:(i*137.508)%VW,y:(i*71.3)%330,s:1+(i%3)*.6,p:i}));
+const SNOW=Array.from({length:80},()=>({x:Math.random()*VW,y:Math.random()*VH,r:1+Math.random()*2.2,v:.4+Math.random()*.9,o:Math.random()*6}));
+
+function resetGame(){minutes=0;deaths=0;total=0;talked=false;grinchTalked=false;parts=[];loadLevel(0)}
+function loadLevel(i){
+ li=i;L=LV[i];brk={};parts=[];doorUsed=false;banner=170;
+ ents=L.ents.map((e,n)=>{const bx=e.tx*TS+16,by=(e.ty+1)*TS;
+  switch(e.type){
+   case 'spawn':spawn={x:e.tx*TS+6,y:by-28};return null;
+   case 'shard':return{type:'shard',x:bx,y:e.ty*TS+16,got:false};
+   case 'door':return{type:'door',x:e.tx*TS,y:by-64,w:32,h:64};
+   case 'shadow':return{type:'shadow',x0:e.tx*TS+3,x:e.tx*TS+3,y:by-26,w:26,h:26,vx:1.3};
+   case 'icicle':return{type:'icicle',x:bx,y0:e.ty*TS,y:e.ty*TS,st:0,t:0,vy:0};
+   default:return{type:e.type,x:bx,y:by};}}).filter(Boolean);
+ respawn(true);toast(L.hint,260);
+}
+function respawn(){pl.x=spawn.x;pl.y=spawn.y;pl.vx=pl.vy=0;pl.dead=0;pl.face=1;brk={};
+ for(const e of ents){if(e.type==='shadow'){e.x=e.x0;e.vx=1.3}if(e.type==='icicle'){e.st=0;e.y=e.y0;e.vy=0}}}
+function zoneGot(){return ents.filter(e=>e.type==='shard'&&e.got).length}
+function zoneAll(){return ents.filter(e=>e.type==='shard').length}
+function toast(t,d=150){toastO={t,d}}
+function say(lines,done,full=false){dlg={lines,i:0,ch:0,done,full};state='dialog'}
+function burst(x,y,c,n=14,sp=3){for(let i=0;i<n;i++){const a=Math.random()*6.28,s=Math.random()*sp;parts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,life:40+Math.random()*30,c,r:2+Math.random()*2})}}
+
+/* ================= FIZIKA ================= */
+function tile(tx,ty){return(L.g[ty]&&L.g[ty][tx])||' '}
+function solidAt(tx,ty){if(tx<0||tx>=L.w)return true;if(ty<0||ty>=L.h)return false;const c=L.g[ty][tx];
+ if(c==='#'||c==='=')return true;if(c==='B'){const b=brk[ty*L.w+tx];return !b||b.t>0}return false}
+function moveX(o,d){o.x+=d;const t0=Math.floor(o.y/TS),t1=Math.floor((o.y+o.h-1)/TS);
+ if(d>0){const tx=Math.floor((o.x+o.w)/TS);for(let ty=t0;ty<=t1;ty++)if(solidAt(tx,ty)){o.x=tx*TS-o.w-.01;return true}}
+ else if(d<0){const tx=Math.floor(o.x/TS);for(let ty=t0;ty<=t1;ty++)if(solidAt(tx,ty)){o.x=(tx+1)*TS;return true}}return false}
+function moveY(o,d){o.y+=d;const t0=Math.floor(o.x/TS),t1=Math.floor((o.x+o.w-.01)/TS);
+ if(d>0){const ty=Math.floor((o.y+o.h)/TS);for(let tx=t0;tx<=t1;tx++)if(solidAt(tx,ty)){o.y=ty*TS-o.h;return 1}}
+ else if(d<0){const ty=Math.floor(o.y/TS);for(let tx=t0;tx<=t1;tx++)if(solidAt(tx,ty)){o.y=(ty+1)*TS;return -1}}return 0}
+function hit(a,b,inset=0){return a.x+inset<b.x+b.w&&a.x+a.w-inset>b.x&&a.y+inset<b.y+b.h&&a.y+a.h-inset>b.y}
+function touchWater(){const x0=Math.floor((pl.x+4)/TS),x1=Math.floor((pl.x+pl.w-4)/TS),y0=Math.floor((pl.y+8)/TS),y1=Math.floor((pl.y+pl.h-2)/TS);
+ for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(tile(x,y)==='~')return true;return false}
+
+function die(msg){if(pl.dead)return;pl.dead=55;deaths++;if(li>0)minutes+=10;sfx.die();burst(pl.x+10,pl.y+14,'#7fd4ff',22,4);
+ toast(msg+(li>0?'  −10 min':''),130)}
+
+function updPlayer(){
+ if(pl.dead>0){if(--pl.dead===0)respawn();return}
+ const dir=(K.right?1:0)-(K.left?1:0);if(dir)pl.face=dir;
+ const under=tile(Math.floor((pl.x+pl.w/2)/TS),Math.floor((pl.y+pl.h+1)/TS));
+ const ice=pl.on&&under==='=',max=ice?5.2:3.8;
+ if(pl.on){if(ice){if(dir)pl.vx+=(dir*max-pl.vx)*.035;else pl.vx*=.992}else pl.vx+=(dir*max-pl.vx)*.3}
+ else{if(dir)pl.vx+=(dir*Math.max(3.8,Math.abs(pl.vx))-pl.vx)*.12;else pl.vx*=.98}
+ if(P.jump)pl.buf=8;else if(pl.buf>0)pl.buf--;
+ if(pl.on)pl.coy=6;else if(pl.coy>0)pl.coy--;
+ if(pl.buf>0&&pl.coy>0){pl.vy=-11.2;pl.buf=0;pl.coy=0;pl.on=false;sfx.jump()}
+ if(!K.jump&&pl.vy<-4)pl.vy=-4;
+ pl.vy=Math.min(pl.vy+.6,12);
+ if(moveX(pl,pl.vx))pl.vx=0;
+ const r=moveY(pl,pl.vy);pl.on=r===1;if(r)pl.vy=0;
+ if(pl.on){const ty=Math.floor((pl.y+pl.h)/TS);
+  for(const tx of new Set([Math.floor(pl.x/TS),Math.floor((pl.x+pl.w-.01)/TS)]))
+   if(tile(tx,ty)==='B'){const k=ty*L.w+tx;if(!brk[k]){brk[k]={t:26,x:tx,y:ty};sfx.crack()}}}
+ pl.anim+=pl.on?Math.abs(pl.vx)*.09:0;
+ if(pl.y>L.h*TS+20)return die('Nukritai į bedugnę!');
+ if(touchWater())return die('Įkritai į ledinę properšą!');
+}
+
+function updWorld(){
+ for(const k in brk){const b=brk[k];if(b.t>0&&--b.t===0){parts.push({x:b.x*TS+16,y:b.y*TS+8,vx:0,vy:0,life:70,c:'#bfe8f8',r:0,block:1})}}
+ const pr={x:pl.x,y:pl.y,w:pl.w,h:pl.h};
+ for(const e of ents){
+  if(e.type==='shadow'){e.x+=e.vx;const ahead=e.vx>0?e.x+e.w+1:e.x-1,tx=Math.floor(ahead/TS),ty=Math.floor((e.y+e.h-1)/TS);
+   if(solidAt(tx,ty)||!solidAt(tx,ty+1)){e.vx*=-1;e.x+=e.vx*2}
+   if(!pl.dead&&hit(pr,e,5))die('Šešėlis tave pagavo!')}
+  else if(e.type==='icicle'){
+   if(e.st===0&&!pl.dead&&Math.abs(pl.x+pl.w/2-e.x)<60&&pl.y>e.y){e.st=1;e.t=24}
+   else if(e.st===1&&--e.t<=0){e.st=2;sfx.ice()}
+   else if(e.st===2){e.vy=Math.min(e.vy+.5,13);e.y+=e.vy;
+    if(!pl.dead&&hit(pr,{x:e.x-6,y:e.y,w:12,h:24}))die('Tave kliudė varveklis!');
+    if(solidAt(Math.floor(e.x/TS),Math.floor((e.y+22)/TS))||e.y>VH){e.st=3;burst(e.x,e.y+20,'#cdf3ff',12,3)}}}
+  else if(e.type==='shard'&&!e.got&&!pl.dead){const cx=Math.max(pl.x,Math.min(e.x,pl.x+pl.w)),cy=Math.max(pl.y,Math.min(e.y,pl.y+pl.h));
+   if((cx-e.x)**2+(cy-e.y)**2<15*15){e.got=true;total++;sfx.shard();burst(e.x,e.y,'#ffe27a',24,4);
+    toast(zoneGot()===zoneAll()?'Visos zonos šukės! Durys atsirakino.':'Žvaigždės šukė! '+total+'/12')}}
+  else if(e.type==='door'&&!pl.dead&&!doorUsed&&hit(pr,{x:e.x+6,y:e.y,w:20,h:64})){
+   const open=li===0?talked:zoneGot()===zoneAll();
+   if(open){doorUsed=true;sfx.door();const next=()=>loadLevel(li+1);
+    if(L.memory)say([['Šukės atsiminimas',L.memory]],next);else next()}
+   else if(lockCd<=0){sfx.locked();lockCd=90;toast(li===0?'Pirma pasikalbėk su Kalėdų Seneliu.':'Durys užrakintos. Rasta šukių: '+zoneGot()+'/'+zoneAll()+'.')}}
+  else if(e.type==='santa'&&Math.abs(pl.x+10-e.x)<60&&P.act){
+   if(!talked)say(SANTA,()=>{talked=true;toast('Durys atrakintos – eik į dešinę!')});else say(SANTA2)}
+  else if(e.type==='grinch'&&!grinchTalked&&!pl.dead&&Math.abs(pl.x+10-e.x)<110){pl.vx=0;say(GRINCH,()=>{grinchTalked=true})}
+  else if(e.type==='altar'&&!pl.dead&&total>=12&&grinchTalked&&Math.abs(pl.x+10-e.x)<30){state='star';starT=0;sfx.door()}
+ }
+ if(lockCd>0)lockCd--;
+}
+
+function updParts(){for(const p of parts){p.vy+=p.block?.4:.12;p.x+=p.vx;p.y+=p.vy;p.life--}parts=parts.filter(p=>p.life>0)}
+
+/* ================= CIKLAS ================= */
+function update(){
+ frame++;music();
+ if(toastO&&--toastO.d<=0)toastO=null;
+ if(banner>0&&state==='play')banner--;
+ if(state==='title'){if(P.act||P.jump){unlock();resetGame();say(INTRO,null,true)}}
+ else if(state==='dialog'){const line=dlg.lines[dlg.i][1];dlg.ch+=1.7;
+  if(P.act||P.jump){if(dlg.ch<line.length)dlg.ch=line.length;else{dlg.i++;dlg.ch=0;sfx.blip();
+   if(dlg.i>=dlg.lines.length){const d=dlg.done;dlg=null;state='play';d&&d()}}}}
+ else if(state==='play'){
+  if(li>0){minutes+=1/60;if(minutes>=360){minutes=360;say(BAD,()=>{endGood=false;state='end'},true);return}}
+  updPlayer();updWorld();updParts()}
+ else if(state==='star'){starT++;updParts();if(starT%8===0&&starT<120)tone(600+starT*6,.2,'triangle',.04);
+  if(starT===150){burst(altarX(),altarY()-70,'#fff2a8',60,6)}
+  if(starT>=210)say(ENDING,()=>{endGood=true;state='end'})}
+ else if(state==='end'){if(P.act||P.jump){state='title'}}
+ if(state==='play'||state==='star'||state==='dialog')cam=Math.max(0,Math.min(pl.x+pl.w/2-VW/2,L.w*TS-VW));
+}
+function altarX(){const a=ents.find(e=>e.type==='altar');return a?a.x:0}
+function altarY(){const a=ents.find(e=>e.type==='altar');return a?a.y:0}
+
+/* ================= PIEŠIMAS ================= */
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function starPath(x,y,r,rot=0,inner=.45){ctx.beginPath();for(let i=0;i<10;i++){const a=rot-Math.PI/2+i*Math.PI/5,rr2=i%2?r*inner:r;ctx.lineTo(x+Math.cos(a)*rr2,y+Math.sin(a)*rr2)}ctx.closePath()}
+function hills(base,amp,col,sp,f1,f2,ph){ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(0,VH);
+ for(let x=0;x<=VW;x+=12){const wx=x+cam*sp;ctx.lineTo(x,base-Math.abs(Math.sin(wx*f1+ph))*amp-Math.sin(wx*f2)*amp*.3)}ctx.lineTo(VW,VH);ctx.fill()}
+function trees(base,col,sp,size,gap){ctx.fillStyle=col;const off=(cam*sp)%gap;
+ for(let x=-gap-off;x<VW+gap;x+=gap){const k=Math.floor((x+cam*sp)/gap),s=size*(.75+((k*37)%10)/25);
+  for(let j=0;j<3;j++){ctx.beginPath();ctx.moveTo(x,base-s*(1.2+j*.55));ctx.lineTo(x-s*(.7-j*.15),base-s*j*.5);ctx.lineTo(x+s*(.7-j*.15),base-s*j*.5);ctx.fill()}
+  ctx.fillRect(x-3,base-4,6,10)}}
+
+function drawSky(){const g=ctx.createLinearGradient(0,0,0,VH);g.addColorStop(0,L.sky[0]);g.addColorStop(1,L.sky[1]);ctx.fillStyle=g;ctx.fillRect(0,0,VW,VH);
+ if(L.bg!=='cave'){for(const s of STARS){ctx.globalAlpha=.4+.4*Math.sin(frame*.03+s.p);ctx.fillStyle='#fff';ctx.fillRect((s.x-cam*.05+VW*4)%VW,s.y,s.s,s.s)}ctx.globalAlpha=1}
+ if(L.bg==='hub'){ // užgesusi žvaigždė danguje
+  ctx.save();ctx.globalAlpha=.35;ctx.strokeStyle='#8a94b8';ctx.lineWidth=2;ctx.setLineDash([6,5]);starPath(480-cam*.1,90,40);ctx.stroke();ctx.restore();
+  hills(430,90,'#1d2a52',.15,.004,.011,1);hills(470,60,'#26366a',.3,.006,.017,3)}
+ if(L.bg==='lake'){ctx.fillStyle='#e8f2ff';ctx.beginPath();ctx.arc(780-cam*.05,90,34,0,7);ctx.fill();ctx.fillStyle=L.sky[0];ctx.beginPath();ctx.arc(766-cam*.05,80,30,0,7);ctx.fill();
+  hills(400,140,'#1c3558',.15,.003,.009,0);hills(450,80,'#27476f',.3,.005,.015,2);trees(470,'#173050',.45,34,90)}
+ if(L.bg==='forest'){trees(420,'#0b2620',.2,60,70);trees(470,'#0e2f27',.4,48,55);trees(520,'#123a30',.65,40,48)}
+ if(L.bg==='bridges'){hills(380,180,'#2a2550',.12,.0035,.012,4);hills(460,110,'#3a3266',.28,.005,.02,1);
+  ctx.fillStyle='#0a0818';ctx.fillRect(0,500,VW,44)}
+ if(L.bg==='cave'){ctx.fillStyle='#160f1c';for(let x=-80;x<VW+80;x+=46){const wx=Math.floor((x+cam*.3)/46);const h=40+((wx*53)%7)*14;
+   ctx.beginPath();ctx.moveTo(x-(cam*.3)%46,96);ctx.lineTo(x-(cam*.3)%46+23,96+h);ctx.lineTo(x-(cam*.3)%46+46,96);ctx.fill()}
+  hills(540,120,'#1a1222',.25,.006,.02,2)}
+}
+function drawHub(){const x=6*TS-cam,y=13*TS;
+ ctx.fillStyle='#5a2f1f';ctx.fillRect(x,y-170,17*TS,170);ctx.fillStyle='#6b3a26';for(let i=0;i<8;i++)ctx.fillRect(x,y-170+i*22,17*TS,2);
+ ctx.fillStyle='#e8f2ff';ctx.beginPath();ctx.moveTo(x-30,y-165);ctx.lineTo(x+8.5*TS,y-260);ctx.lineTo(x+17*TS+30,y-165);ctx.fill();
+ ctx.fillStyle='#8a2b2b';ctx.beginPath();ctx.moveTo(x-18,y-170);ctx.lineTo(x+8.5*TS,y-248);ctx.lineTo(x+17*TS+18,y-170);ctx.fill();
+ for(const wx of[40,140,330,430]){const gl=.7+.3*Math.sin(frame*.05+wx);ctx.fillStyle=`rgba(255,200,90,${gl})`;rr(x+wx,y-130,60,50,6);ctx.fill();ctx.fillStyle='#5a2f1f';ctx.fillRect(x+wx+28,y-130,4,50);ctx.fillRect(x+wx,y-107,60,4)}
+ ctx.fillStyle='#3a1d12';rr(x+222,y-112,100,112,10);ctx.fill();
+ ctx.fillStyle='#ffe9a8';ctx.font='700 26px "Mountains of Christmas",Georgia,serif';ctx.textAlign='center';ctx.fillText('Dirbtuvės',x+272,y-150);ctx.textAlign='left';
+ for(let i=0;i<14;i++){ctx.fillStyle=['#ff5b5b','#ffd84d','#5bd27a','#5bb8ff'][i%4];ctx.globalAlpha=.5+.5*Math.sin(frame*.08+i);ctx.beginPath();ctx.arc(x+20+i*38,y-168+Math.sin(i)*4,4,0,7);ctx.fill()}ctx.globalAlpha=1}
+
+function drawTiles(){const x0=Math.floor(cam/TS),x1=Math.min(L.w-1,x0+VW/TS+1);
+ for(let ty=0;ty<L.h;ty++)for(let tx=x0;tx<=x1;tx++){const c=L.g[ty][tx];if(c===' ')continue;const x=tx*TS-cam,y=ty*TS;
+  const above=tile(tx,ty-1),open=!(above==='#'||above==='='||above==='~');
+  if(c==='#'){ctx.fillStyle=L.rock;ctx.fillRect(x,y,TS,TS);ctx.fillStyle='rgba(0,0,0,.18)';ctx.fillRect(x+((tx*7)%20),y+((ty*13)%22),8,5);
+   if(open&&L.bg!=='cave'){ctx.fillStyle='#f4f8ff';ctx.fillRect(x,y,TS,9);ctx.beginPath();ctx.arc(x+8,y+9,5,0,3.15);ctx.arc(x+24,y+9,4,0,3.15);ctx.fill();ctx.fillStyle='#c9dcf5';ctx.fillRect(x,y+8,TS,1)}
+   else if(open){ctx.fillStyle='#4a3a56';ctx.fillRect(x,y,TS,5)}
+   if(ty<=2&&L.bg==='cave'){ctx.fillStyle='#1d1524';ctx.fillRect(x,y,TS,TS)}}
+  else if(c==='='){ctx.fillStyle='#7cc9ef';ctx.fillRect(x,y,TS,TS);ctx.fillStyle='#d8f6ff';ctx.fillRect(x,y,TS,4);
+   ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x+6,y+24);ctx.lineTo(x+18,y+10);ctx.stroke()}
+  else if(c==='B'){const b=brk[ty*L.w+tx];if(b&&b.t===0)continue;const sh=b?(Math.random()-.5)*3:0;
+   ctx.fillStyle='#a8dcf0';ctx.fillRect(x+sh+1,y,TS-2,14);ctx.fillStyle='#e6f8ff';ctx.fillRect(x+sh+1,y,TS-2,3);
+   ctx.fillStyle='#6aa6c4';ctx.fillRect(x+sh+15,y+3,2,11);ctx.fillRect(x+sh+1,y+12,TS-2,2);
+   if(b){ctx.strokeStyle='#30607a';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(x+6,y+2);ctx.lineTo(x+12,y+8);ctx.lineTo(x+9,y+13);ctx.stroke()}}
+  else if(c==='~'){ctx.fillStyle='#103558';ctx.fillRect(x,y,TS,TS);if(open){ctx.fillStyle='#4f9bd0';for(let i=0;i<TS;i+=4)ctx.fillRect(x+i,y+2+Math.sin((tx*TS+i)*.2+frame*.08)*2,4,3)}}
+ }}
+
+function drawElf(x,y){const t=pl.dead?1:0;if(pl.dead&&Math.floor(frame/4)%2)return;
+ ctx.save();ctx.translate(Math.round(x+10),Math.round(y));if(pl.face<0)ctx.scale(-1,1);
+ const st=pl.on?Math.sin(pl.anim)*3:2;
+ ctx.fillStyle='#1d5e2a';ctx.fillRect(-6+st,20,5,7);ctx.fillRect(1-st,20,5,7);
+ ctx.fillStyle='#c33';ctx.fillRect(-7+st,26,7,3);ctx.fillRect(0-st,26,7,3);
+ ctx.fillStyle='#2f9e44';rr(-8,9,16,13,4);ctx.fill();ctx.fillStyle='#3a2410';ctx.fillRect(-8,16,16,3);ctx.fillStyle='#ffd34d';ctx.fillRect(-2,16,4,3);
+ ctx.fillStyle='#ffd7b0';ctx.beginPath();ctx.arc(1,4,6.5,0,7);ctx.fill();
+ ctx.beginPath();ctx.moveTo(-5,3);ctx.lineTo(-11,0);ctx.lineTo(-5,7);ctx.fill();
+ ctx.fillStyle='#222';ctx.fillRect(3,3,2,2);ctx.fillStyle='#f6a0a0';ctx.fillRect(3,7,3,2);
+ ctx.fillStyle='#d62f2f';ctx.beginPath();ctx.moveTo(-7,1);ctx.lineTo(8,1);ctx.lineTo(-6,-13+Math.sin(frame*.1)*1.5);ctx.fill();
+ ctx.fillStyle='#fff';ctx.fillRect(-7,-1,15,3);ctx.beginPath();ctx.arc(-6,-13+Math.sin(frame*.1)*1.5,3.2,0,7);ctx.fill();
+ ctx.restore();void t}
+
+function drawEnts(){for(const e of ents){const x=e.x-cam;if(x<-80||x>VW+80)continue;
+ if(e.type==='shard'&&!e.got){const b=Math.sin(frame*.07+e.x)*4;ctx.save();ctx.shadowColor='#ffd84d';ctx.shadowBlur=18;
+  ctx.translate(x,e.y+b);ctx.rotate(Math.sin(frame*.04+e.x)*.5);ctx.fillStyle='#ffe27a';ctx.beginPath();ctx.moveTo(0,-13);ctx.lineTo(9,-2);ctx.lineTo(4,11);ctx.lineTo(-7,6);ctx.lineTo(-8,-5);ctx.closePath();ctx.fill();
+  ctx.fillStyle='#fff8d0';ctx.beginPath();ctx.moveTo(0,-13);ctx.lineTo(3,-2);ctx.lineTo(-8,-5);ctx.fill();ctx.restore()}
+ else if(e.type==='door'){const open=li===0?talked:zoneGot()===zoneAll();
+  ctx.fillStyle='#4a2812';rr(x-4,e.y-6,40,70,14);ctx.fill();ctx.fillStyle='#8a5222';rr(x,e.y,32,64,12);ctx.fill();
+  ctx.fillStyle='#6b3d18';for(let i=1;i<4;i++)ctx.fillRect(x+i*8-1,e.y+8,2,54);ctx.fillStyle='#ffd34d';ctx.fillRect(x+24,e.y+34,4,4);
+  ctx.save();ctx.shadowBlur=14;ctx.shadowColor=open?'#6dff8a':'#ff5050';ctx.fillStyle=open?'#6dff8a':'#ff5050';ctx.beginPath();ctx.arc(x+16,e.y-14,6,0,7);ctx.fill();ctx.restore()}
+ else if(e.type==='shadow'){ctx.save();ctx.globalAlpha=.92;ctx.fillStyle='#07040d';ctx.beginPath();ctx.moveTo(x,e.y+26);ctx.lineTo(x,e.y+12);
+  ctx.arc(x+13,e.y+12,13,Math.PI,0);for(let i=0;i<=4;i++)ctx.lineTo(x+26-i*6.5,e.y+26-(i%2?5:0)+Math.sin(frame*.2+i)*2);ctx.fill();
+  ctx.shadowColor='#c56bff';ctx.shadowBlur=10;ctx.fillStyle='#d38cff';const d=e.vx>0?3:-3;ctx.fillRect(x+8+d,e.y+9,4,4);ctx.fillRect(x+15+d,e.y+9,4,4);ctx.restore()}
+ else if(e.type==='icicle'&&e.st<3){const sh=e.st===1?(Math.random()-.5)*3:0;ctx.fillStyle='#bdeeff';ctx.beginPath();ctx.moveTo(x-9+sh,e.y);ctx.lineTo(x+9+sh,e.y);ctx.lineTo(x+sh,e.y+26);ctx.fill();
+  ctx.fillStyle='#fff';ctx.fillRect(x-4+sh,e.y,2,12)}
+ else if(e.type==='gift'){const c=['#d62f2f','#2f9e44','#3b7de0','#e0a63b','#b44be0'][(e.x/32|0)%5];ctx.fillStyle=c;ctx.fillRect(x-10,e.y-18,20,18);ctx.fillStyle='#ffe9a8';ctx.fillRect(x-2,e.y-18,4,18);ctx.fillRect(x-10,e.y-11,20,3);ctx.beginPath();ctx.arc(x-4,e.y-20,4,0,7);ctx.arc(x+4,e.y-20,4,0,7);ctx.fill()}
+ else if(e.type==='santa'){const y=e.y;ctx.fillStyle='#222';ctx.fillRect(x-12,y-8,10,8);ctx.fillRect(x+2,y-8,10,8);
+  ctx.fillStyle='#c62828';rr(x-15,y-38,30,32,8);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(x-15,y-12,30,5);ctx.fillRect(x-2,y-38,4,26);
+  ctx.fillStyle='#222';ctx.fillRect(x-15,y-22,30,4);ctx.fillStyle='#ffd34d';ctx.fillRect(x-3,y-22,6,4);
+  ctx.fillStyle='#ffd7b0';ctx.beginPath();ctx.arc(x,y-46,9,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.ellipse(x,y-37,11,10,0,0,7);ctx.fill();
+  ctx.fillStyle='#222';ctx.fillRect(x-4,y-49,2,2);ctx.fillRect(x+3,y-49,2,2);
+  ctx.fillStyle='#c62828';ctx.beginPath();ctx.moveTo(x-10,y-52);ctx.lineTo(x+10,y-52);ctx.lineTo(x+14,y-66);ctx.fill();ctx.fillStyle='#fff';ctx.fillRect(x-11,y-54,22,4);ctx.beginPath();ctx.arc(x+14,y-66,4,0,7);ctx.fill();
+  if(Math.abs(pl.x+10-e.x)<60&&state==='play')prompt(x,y-84,'E – kalbėti')}
+ else if(e.type==='grinch'){const y=e.y,s=Math.sin(frame*.05)*1.5;ctx.fillStyle='#3f7a1e';ctx.fillRect(x-11,y-10,8,10);ctx.fillRect(x+3,y-10,8,10);
+  ctx.fillStyle='#5a9a2a';ctx.beginPath();ctx.ellipse(x,y-26,16,20+s*.3,0,0,7);ctx.fill();ctx.fillStyle='#4e8c25';ctx.beginPath();ctx.arc(x,y-52+s,13,0,7);ctx.fill();
+  ctx.fillStyle='#ffe14d';ctx.fillRect(x-8,y-56+s,6,5);ctx.fillRect(x+2,y-56+s,6,5);ctx.fillStyle='#222';ctx.fillRect(x-6,y-54+s,2,3);ctx.fillRect(x+4,y-54+s,2,3);
+  ctx.strokeStyle='#223';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-9,y-59+s);ctx.lineTo(x-2,y-61+s);ctx.moveTo(x+9,y-59+s);ctx.lineTo(x+2,y-61+s);ctx.moveTo(x-5,y-44+s);ctx.quadraticCurveTo(x,y-47+s,x+5,y-44+s);ctx.stroke()}
+ else if(e.type==='altar'){const y=e.y;ctx.fillStyle='#5b5470';ctx.fillRect(x-18,y-30,36,30);ctx.fillStyle='#7a7192';ctx.fillRect(x-24,y-36,48,8);ctx.fillRect(x-22,y-4,44,4);
+  ctx.save();ctx.strokeStyle=total>=12?'#ffe27a':'#8a82a8';ctx.lineWidth=2;ctx.setLineDash([4,4]);if(total>=12){ctx.shadowColor='#ffe27a';ctx.shadowBlur=16}starPath(x,y-64,20,frame*.01);ctx.stroke();ctx.restore()}
+}}
+function prompt(x,y,t){ctx.font='800 14px Nunito,sans-serif';const w=ctx.measureText(t).width+16;ctx.fillStyle='rgba(10,14,30,.85)';rr(x-w/2,y-14,w,24,8);ctx.fill();ctx.fillStyle='#ffe9a8';ctx.textAlign='center';ctx.fillText(t,x,y+3);ctx.textAlign='left'}
+
+function drawParts(){for(const p of parts){ctx.globalAlpha=Math.min(1,p.life/30);ctx.fillStyle=p.c;
+ if(p.block){ctx.fillRect(p.x-cam-15,p.y,30,12)}else{ctx.beginPath();ctx.arc(p.x-cam,p.y,p.r,0,7);ctx.fill()}}ctx.globalAlpha=1}
+
+function drawDark(){if(!L.dark)return;dx.globalCompositeOperation='source-over';dx.clearRect(0,0,VW,VH);dx.fillStyle='rgba(2,3,8,.9)';dx.fillRect(0,0,VW,VH);
+ dx.globalCompositeOperation='destination-out';
+ const hole=(x,y,r)=>{const g=dx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.6,'rgba(0,0,0,.85)');g.addColorStop(1,'rgba(0,0,0,0)');dx.fillStyle=g;dx.beginPath();dx.arc(x,y,r,0,7);dx.fill()};
+ const flick=Math.sin(frame*.13)*6;hole(pl.x+10-cam,pl.y+14,L.dark+flick);
+ for(const e of ents){if(e.type==='shard'&&!e.got)hole(e.x-cam,e.y,46);if(e.type==='door')hole(e.x+16-cam,e.y-14,50);if(e.type==='altar'&&total>=12)hole(e.x-cam,e.y-60,90);if(e.type==='shadow')hole(e.x+13-cam,e.y+11,22)}
+ if(state==='star')hole(altarX()-cam,altarY()-70,Math.min(900,starT*6));
+ ctx.drawImage(dk,0,0)}
+
+function drawSnow(){if(!L||!L.snow)return;ctx.fillStyle='#fff';for(const s of SNOW){s.y+=s.v;s.x+=Math.sin(frame*.02+s.o)*.4;if(s.y>VH){s.y=-4;s.x=Math.random()*VW}ctx.globalAlpha=.75;ctx.beginPath();ctx.arc(s.x,s.y,s.r,0,7);ctx.fill()}ctx.globalAlpha=1}
+
+function clock(){const m=Math.floor(minutes),h=18+Math.floor(m/60),mm=m%60;return String(h).padStart(2,'0')+':'+String(mm).padStart(2,'0')}
+function drawHUD(){ctx.fillStyle='rgba(6,10,24,.72)';rr(12,10,VW-24,44,12);ctx.fill();
+ ctx.font='800 16px Nunito,sans-serif';ctx.fillStyle='#b9c6ea';ctx.fillText(L.name,28,38);
+ const late=minutes>=300;ctx.font='800 26px Nunito,sans-serif';ctx.textAlign='center';ctx.fillStyle=late&&frame%40<20?'#ff6b6b':'#ffe9a8';ctx.fillText(clock(),VW/2,41);
+ ctx.textAlign='right';ctx.font='800 18px Nunito,sans-serif';ctx.fillStyle='#ffe27a';ctx.fillText(total+' / 12',VW-28,39);
+ ctx.save();ctx.shadowColor='#ffd84d';ctx.shadowBlur=8;starPath(VW-100,32,10,0);ctx.fill();ctx.restore();
+ if(li>0){const n=zoneAll(),g=zoneGot();for(let i=0;i<n;i++){ctx.fillStyle=i<g?'#ffe27a':'rgba(255,255,255,.2)';ctx.beginPath();ctx.arc(VW-170-i*16,32,5,0,7);ctx.fill()}}
+ ctx.textAlign='left';
+ if(li===0){ctx.font='600 13px Nunito,sans-serif';ctx.fillStyle='#9fb0dc';ctx.textAlign='center';ctx.fillText('Laikrodis pradės tiksėti, kai išeisi pro duris',VW/2,72);ctx.textAlign='left'}
+ if(toastO){ctx.font='800 17px Nunito,sans-serif';const w=ctx.measureText(toastO.t).width+32,a=Math.min(1,toastO.d/20);ctx.globalAlpha=a;ctx.fillStyle='rgba(20,14,40,.9)';rr(VW/2-w/2,84,w,36,10);ctx.fill();
+  ctx.strokeStyle='#c79a4a';ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(toastO.t,VW/2,108);ctx.textAlign='left';ctx.globalAlpha=1}
+ if(banner>0){const a=Math.min(1,banner/30,(170-banner)/20);ctx.globalAlpha=a;ctx.font='700 54px "Mountains of Christmas",Georgia,serif';ctx.textAlign='center';ctx.fillStyle='#ffe9a8';
+  ctx.shadowColor='#000';ctx.shadowBlur=12;ctx.fillText(L.name,VW/2,220);ctx.shadowBlur=0;ctx.textAlign='left';ctx.globalAlpha=1}}
+
+function wrap(t,x,y,mw,lh){const ws=t.split(' ');let line='';for(const w of ws){const test=line?line+' '+w:w;if(ctx.measureText(test).width>mw&&line){ctx.fillText(line,x,y);y+=lh;line=w}else line=test}if(line)ctx.fillText(line,x,y);return y}
+const WHO={'Kalėdų Senelis':'#ff7a7a','Elfas':'#7be38f','Grinčas':'#b6f05a','Šukės atsiminimas':'#ffe27a'};
+function drawDialog(){const [who,text]=dlg.lines[dlg.i],shown=text.slice(0,Math.floor(dlg.ch)),done=dlg.ch>=text.length;
+ if(dlg.full){ctx.fillStyle='#05070f';ctx.fillRect(0,0,VW,VH);for(const s of STARS){ctx.globalAlpha=.3+.3*Math.sin(frame*.03+s.p);ctx.fillStyle='#fff';ctx.fillRect(s.x,s.y+100,s.s,s.s)}ctx.globalAlpha=1;
+  ctx.save();ctx.strokeStyle='#6b7398';ctx.lineWidth=2;ctx.setLineDash([6,6]);starPath(VW/2,120,44,0);ctx.stroke();ctx.restore();
+  ctx.font='600 22px Nunito,sans-serif';ctx.fillStyle='#eef3ff';ctx.textAlign='center';
+  const lines=[];let line='';for(const w of shown.split(' ')){const t=line?line+' '+w:w;if(ctx.measureText(t).width>720&&line){lines.push(line);line=w}else line=t}lines.push(line);
+  lines.forEach((l,i)=>ctx.fillText(l,VW/2,240+i*34));
+  ctx.font='600 14px Nunito,sans-serif';ctx.fillStyle='#7f8bb3';ctx.fillText((dlg.i+1)+' / '+dlg.lines.length+(done?'   ·   Tarpas / Enter – toliau':''),VW/2,500);ctx.textAlign='left';return}
+ ctx.fillStyle='rgba(8,10,26,.92)';rr(24,VH-160,VW-48,140,14);ctx.fill();ctx.strokeStyle='#c79a4a';ctx.lineWidth=2;ctx.stroke();
+ let y=VH-122;if(who){ctx.font='800 17px Nunito,sans-serif';ctx.fillStyle=WHO[who]||'#ffe9a8';ctx.fillText(who,48,y);y+=30}
+ ctx.font=(who==='Šukės atsiminimas'||!who?'italic ':'')+'600 19px Nunito,sans-serif';ctx.fillStyle='#eef3ff';wrap(shown,48,y,VW-110,27);
+ if(done&&frame%50<30){ctx.fillStyle='#ffe9a8';ctx.beginPath();ctx.moveTo(VW-58,VH-42);ctx.lineTo(VW-46,VH-42);ctx.lineTo(VW-52,VH-34);ctx.fill()}}
+
+function drawStarScene(){const ax=altarX()-cam,ay=altarY()-70,t=Math.min(1,starT/120);
+ for(let i=0;i<12;i++){const a=i/12*6.283+starT*.05*(1-t),r=(1-t)*180+0;ctx.save();ctx.shadowColor='#ffd84d';ctx.shadowBlur=14;ctx.fillStyle='#ffe27a';
+  ctx.beginPath();ctx.arc(ax+Math.cos(a)*r,ay+Math.sin(a)*r,6,0,7);ctx.fill();ctx.restore()}
+ if(starT>110){const k=Math.min(1,(starT-110)/40);ctx.save();ctx.globalAlpha=k;ctx.shadowColor='#fff2a8';ctx.shadowBlur=40;ctx.fillStyle='#ffe27a';starPath(ax,ay,34+Math.sin(frame*.1)*2,frame*.01);ctx.fill();ctx.restore()}
+ if(starT>150){ctx.save();ctx.globalAlpha=Math.min(.5,(starT-150)/60);ctx.fillStyle='#fff2a8';ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(ax-400,0);ctx.lineTo(ax-200,0);ctx.fill();ctx.restore()}}
+
+function drawTitle(){const g=ctx.createLinearGradient(0,0,0,VH);g.addColorStop(0,'#060a1a');g.addColorStop(1,'#22325f');ctx.fillStyle=g;ctx.fillRect(0,0,VW,VH);
+ for(const s of STARS){ctx.globalAlpha=.4+.4*Math.sin(frame*.03+s.p);ctx.fillStyle='#fff';ctx.fillRect(s.x,s.y,s.s,s.s)}ctx.globalAlpha=1;
+ L=LV[0];cam=frame*.4%400;hills(470,90,'#16234a',.5,.004,.011,1);hills(520,50,'#1d2c5a',1,.006,.017,3);drawSnow();
+ // sudaužyta žvaigždė
+ const cx=VW/2,cy=150;for(let i=0;i<12;i++){const a=i/12*6.283+frame*.004,r=70+Math.sin(frame*.03+i)*8;ctx.save();ctx.translate(cx+Math.cos(a)*r,cy+Math.sin(a)*r*.6);ctx.rotate(a+frame*.01);
+  ctx.shadowColor='#ffd84d';ctx.shadowBlur=12;ctx.fillStyle='#ffe27a';ctx.beginPath();ctx.moveTo(0,-9);ctx.lineTo(7,0);ctx.lineTo(2,8);ctx.lineTo(-6,3);ctx.closePath();ctx.fill();ctx.restore()}
+ ctx.save();ctx.strokeStyle='#59618a';ctx.setLineDash([5,5]);ctx.lineWidth=2;starPath(cx,cy,34,0);ctx.stroke();ctx.restore();
+ ctx.textAlign='center';ctx.font='700 72px "Mountains of Christmas",Georgia,serif';ctx.fillStyle='#ffe9a8';ctx.shadowColor='#ffc94d';ctx.shadowBlur=24;ctx.fillText('Pavogta žvaigždė',cx,300);ctx.shadowBlur=0;
+ ctx.font='600 19px Nunito,sans-serif';ctx.fillStyle='#b9c6ea';ctx.fillText('Kalėdinis nuotykis prieš vidurnaktį',cx,336);
+ if(frame%60<40){ctx.font='800 20px Nunito,sans-serif';ctx.fillStyle='#fff';ctx.fillText('Spausk Tarpą arba Enter',cx,420)}
+ ctx.font='600 13px Nunito,sans-serif';ctx.fillStyle='#7f8bb3';ctx.fillText('Autorius: edgarassan · TECHIN Kalėdų vibe coding 2026',cx,520);ctx.textAlign='left'}
+
+function drawEnd(){const g=ctx.createLinearGradient(0,0,0,VH);g.addColorStop(0,endGood?'#0b1640':'#0a0608');g.addColorStop(1,endGood?'#3d4f8f':'#2a1418');ctx.fillStyle=g;ctx.fillRect(0,0,VW,VH);
+ for(const s of STARS){ctx.globalAlpha=.4+.4*Math.sin(frame*.03+s.p);ctx.fillStyle='#fff';ctx.fillRect(s.x,s.y,s.s,s.s)}ctx.globalAlpha=1;
+ const cx=VW/2;ctx.textAlign='center';
+ if(endGood){ctx.save();ctx.shadowColor='#fff2a8';ctx.shadowBlur=40;ctx.fillStyle='#ffe27a';starPath(cx,130,50+Math.sin(frame*.05)*3,frame*.005);ctx.fill();ctx.restore();
+  // rogės skrenda
+  const sx=(frame*2.2)%(VW+300)-150;ctx.fillStyle='#c62828';rr(sx,230,60,18,6);ctx.fill();ctx.fillStyle='#6b3d18';for(let i=0;i<3;i++){ctx.fillRect(sx+80+i*34,228,24,12);ctx.fillRect(sx+100+i*34,222,4,8)}
+  ctx.fillStyle='#4e8c25';ctx.beginPath();ctx.arc(sx+44,226,7,0,7);ctx.fill();ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(sx+20,224,7,0,7);ctx.fill()}
+ ctx.font='700 58px "Mountains of Christmas",Georgia,serif';ctx.fillStyle='#ffe9a8';ctx.fillText(endGood?'Kalėdos išgelbėtos!':'Vidurnaktis išmušė...',cx,320);
+ ctx.font='600 19px Nunito,sans-serif';ctx.fillStyle='#d6def5';
+ ctx.fillText(endGood?'Žvaigždė vėl uždegta '+clock()+'. Iki vidurnakčio liko '+Math.max(0,Math.floor(360-minutes))+' min.':'Surinkta šukių: '+total+' iš 12.',cx,362);
+ ctx.fillText('Kritimų: '+deaths,cx,392);
+ if(frame%60<40){ctx.font='800 19px Nunito,sans-serif';ctx.fillStyle='#fff';ctx.fillText('Spausk Tarpą arba Enter – žaisti iš naujo',cx,460)}ctx.textAlign='left'}
+
+function draw(){
+ if(state==='title'){drawTitle();return}
+ if(state==='end'){drawEnd();return}
+ if(dlg&&dlg.full){drawDialog();return}
+ drawSky();if(L.bg==='hub')drawHub();drawTiles();drawEnts();drawElf(pl.x-cam,pl.y);drawParts();drawSnow();drawDark();
+ if(state==='star')drawStarScene();
+ drawHUD();
+ if(state==='dialog')drawDialog();
+ if(state==='pause'){ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(0,0,VW,VH);ctx.textAlign='center';ctx.font='700 56px "Mountains of Christmas",Georgia,serif';ctx.fillStyle='#ffe9a8';ctx.fillText('Pauzė',VW/2,VH/2);
+  ctx.font='600 17px Nunito,sans-serif';ctx.fillStyle='#d6def5';ctx.fillText('Spausk P, kad tęstum',VW/2,VH/2+40);ctx.textAlign='left'}
+}
+
+let last=performance.now(),acc=0;
+function loop(now){acc+=Math.min(100,now-last);last=now;
+ while(acc>=1000/60){if(state==='title'&&!L)L=LV[0];update();for(const k in P)delete P[k];acc-=1000/60}
+ draw();requestAnimationFrame(loop)}
+L=LV[0];requestAnimationFrame(loop);
+cv.focus();
+}
+</script>
+</body>
+</html>
